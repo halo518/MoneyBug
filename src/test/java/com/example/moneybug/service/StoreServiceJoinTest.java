@@ -33,6 +33,7 @@ class StoreServiceJoinTest {
     @Mock StoreWorkerRepository storeWorkerRepository;
     @Mock UserRepository userRepository;
     @Mock PayrollRepository payrollRepository;
+    @Mock com.example.moneybug.repository.PayrollSettlementRepository payrollSettlementRepository;
     @Mock ScheduleRepository scheduleRepository;
     @Mock ScheduleTemplateRepository scheduleTemplateRepository;
     @Mock StoreAccess access;

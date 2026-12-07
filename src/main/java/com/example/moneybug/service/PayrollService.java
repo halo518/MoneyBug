@@ -2,10 +2,14 @@ package com.example.moneybug.service;
 
 import com.example.moneybug.dto.LaborCostDto;
 import com.example.moneybug.dto.PayslipDto;
+import com.example.moneybug.dto.StoreDetailDto;
 import com.example.moneybug.entity.Payroll;
+import com.example.moneybug.entity.PayrollSettlement;
 import com.example.moneybug.entity.Store;
 import com.example.moneybug.entity.StoreWorker;
 import com.example.moneybug.repository.PayrollRepository;
+import com.example.moneybug.repository.PayrollSettlementRepository;
+import com.example.moneybug.repository.StoreRepository;
 import com.example.moneybug.repository.StoreWorkerRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -28,6 +32,8 @@ public class PayrollService {
     private final StoreWorkerRepository storeWorkerRepository;
     private final StoreAccess access;
     private final PayrollCalculator calculator;
+    private final PayrollSettlementRepository settlementRepository;
+    private final StoreRepository storeRepository;
 
     /** GET .../staff/{staffId}/payslips/{yyyy-MM}?projected= — 사장님, 본인. */
     public PayslipDto.Response payslip(Integer userId, Integer storeId, Integer staffId, YearMonth month,
@@ -98,6 +104,65 @@ public class PayrollService {
             items.add(new LaborCostDto.MonthTotal(ym.toString(), monthTotal(store, ym)));
         }
         return new LaborCostDto.TrendResponse(items);
+    }
+
+    /**
+     * POST /payroll-settlements/{yyyy-MM} — 사장님. 끝난 달만. 그 시점 서버 계산 값(확정 조회)을 직원별 Payroll 행으로
+     * 고정한다. 대상은 인건비 화면과 같다: 재직 직원 전원 + 그 달 급여가 있는 퇴사자.
+     */
+    @Transactional
+    public StoreDetailDto.Settlement settle(Integer userId, Integer storeId, YearMonth month) {
+        access.requireOwner(userId, storeId);
+        YearMonth ym = validMonth(month.getYear(), month.getMonthValue());
+        LocalDateTime now = TimeUtil.now();
+        if (!ym.isBefore(YearMonth.from(now))) {
+            throw ApiException.badRequest("MONTH_NOT_OVER",
+                    "아직 끝나지 않은 달은 정산을 확정할 수 없어요. 다음 달 1일부터 확정해 주세요");
+        }
+        // 매장 행 잠금: 같은 달 동시 확정을 줄 세운다(뒤 요청은 아래에서 409). uk_payroll_settlement_store_month 가 마지막 방어.
+        Store store = storeRepository.findByIdForUpdate(storeId)
+                .orElseThrow(() -> ApiException.notFound("매장을 찾을 수 없어요"));
+        if (settlementRepository.findByStoreIdAndMonth(storeId, ym.toString()).isPresent()) {
+            throw ApiException.conflict("ALREADY_SETTLED", "이미 정산을 확정한 달이에요");
+        }
+        // 예전에 저장된 행이 있으면 지금 계산 값으로 바꾼다. 같은 (직원, 월) 유니크라 삽입 전에 지운다.
+        payrollRepository.deleteAll(payrollRepository.findByStoreWorkerStoreIdAndPayrollMonth(storeId, ym.toString()));
+        payrollRepository.flush();
+        List<Payroll> rows = new ArrayList<>();
+        for (StoreWorker sw : storeWorkerRepository.findByStoreIdAndStatusIn(storeId,
+                List.of(StoreWorker.Status.ACTIVE, StoreWorker.Status.LEFT))) {
+            PayslipDto.Response p = calculator.calculate(store, sw, ym, false, now);
+            if (sw.getStatus() != StoreWorker.Status.ACTIVE && p.gross() == 0) continue;
+            Payroll row = new Payroll();
+            row.setStoreWorker(sw);
+            row.setPayrollMonth(ym.toString());
+            row.setTotalWorkTime(p.minutes());
+            row.setBasePay(p.base());
+            row.setWeeklyHolidayAllowance(p.weeklyHoliday());
+            row.setTotalOvertimeAllowance(p.premium());
+            row.setGrossPay(p.gross());
+            row.setDeductionAmount(p.deduction());
+            row.setFinalSalary(p.net());
+            rows.add(row);
+        }
+        payrollRepository.saveAll(rows);
+        PayrollSettlement settlement = new PayrollSettlement();
+        settlement.setStore(store);
+        settlement.setMonth(ym.toString());
+        settlement.setConfirmedAt(now);
+        settlementRepository.save(settlement);
+        return StoreDetailDto.Settlement.of(settlement, rows);
+    }
+
+    /** DELETE /payroll-settlements/{yyyy-MM} — 사장님. 고정 값을 지워 다시 실시간 계산으로 돌아간다. */
+    @Transactional
+    public void unsettle(Integer userId, Integer storeId, YearMonth month) {
+        access.requireOwner(userId, storeId);
+        storeRepository.findByIdForUpdate(storeId);
+        PayrollSettlement settlement = settlementRepository.findByStoreIdAndMonth(storeId, month.toString())
+                .orElseThrow(() -> ApiException.notFound("확정된 정산이 없어요"));
+        payrollRepository.deleteAll(payrollRepository.findByStoreWorkerStoreIdAndPayrollMonth(storeId, month.toString()));
+        settlementRepository.delete(settlement);
     }
 
     /** 저장된 정산의 총액. gross_pay 가 비어 있으면(0) 실지급+공제. PayrollRepository.sumGrossByMonthBefore 와 같은 규칙. */
