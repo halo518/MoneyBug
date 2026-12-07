@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS users (
     name VARCHAR(50) NOT NULL COMMENT '짧은 이름(아바타 글자 = 첫 글자)',
     full_name VARCHAR(50) COMMENT '[추가] 전체 이름',
     email VARCHAR(100) COMMENT '[추가] 이메일(카카오 필수 동의)',
+    password_hash VARCHAR(100) COMMENT '이메일 가입자의 bcrypt 해시(카카오 가입자는 NULL)',
     profile_image VARCHAR(500) COMMENT '[추가] 프로필 사진 URL',
     contact VARCHAR(20) COMMENT '연락처(선택)',
     phone_consent BOOLEAN NOT NULL DEFAULT FALSE COMMENT '[추가] 연락처 제공 동의 여부',

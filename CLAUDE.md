@@ -29,6 +29,7 @@ The Flutter models (`donBug_FE/lib/data/models.dart`) are the contract; the back
 - Web: `GET /api/auth/kakao/login` → Kakao → `GET /api/auth/kakao/callback` (state in an HttpOnly cookie) → 302 to `{FRONTEND_URL}/#/auth?access=..&refresh=..` (or `?error=`).
 - App: same flow with `?app=true` (cookie `kakao_app`) → 302 to `donbug://auth?access=..&refresh=..`.
 - `POST /api/auth/kakao/token {accessToken}`: Kakao SDK token. Also two bypasses: `test_token` when `DEV_LOGIN_ENABLED` (local only), and a secret `TEST_LOGIN_TOKEN` (16+ chars, constant-time compare) → test user "테스트알바".
+- Email accounts (`auth/EmailAuthService`, separate from Kakao accounts): `POST /api/auth/email/code {email, purpose: signup|reset}` mails a 6-digit code (10 min, dropped after 5 wrong tries, 60 s resend gap, 5/h), `/email/signup {email, code, password, name}` and `/email/login {email, password}` return `Tokens`, `/email/password {email, code, password}` resets and revokes all refresh tokens. The user row has `kakaoId = "email:<lowercase email>"` and a bcrypt `passwordHash`. Codes and failure counters are in memory (single instance). 10 failed logins lock that email for 15 min. `MAIL_HOST`/`MAIL_PORT`/`MAIL_USERNAME`/`MAIL_PASSWORD`/`MAIL_FROM` configure SMTP; with a blank `MAIL_HOST` code requests answer 503 `MAIL_NOT_CONFIGURED`, or log the code as `[DEV MAIL]` when `DEV_LOGIN_ENABLED`.
 - jjwt uses the `orgjson` serializer on purpose (Boot 4 ships Jackson 3).
 
 ## Structure (`src/main/java/com/example/moneybug`)
