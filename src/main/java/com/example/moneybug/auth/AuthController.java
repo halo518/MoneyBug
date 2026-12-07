@@ -8,7 +8,10 @@ import com.example.moneybug.auth.kakao.KakaoClient;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
@@ -29,6 +32,22 @@ public class AuthController {
 
     public record RefreshRequest(@NotBlank String refreshToken) {}
 
+    // 이메일은 kakao_id(100자)에 "email:" 을 붙여 저장하므로 90자까지.
+    public record EmailCodeRequest(@NotBlank @Email @Size(max = 90) String email,
+                                   @NotBlank @Pattern(regexp = "signup|reset") String purpose) {}
+
+    public record EmailSignupRequest(@NotBlank @Email @Size(max = 90) String email,
+                                     @NotBlank @Pattern(regexp = "\\d{6}") String code,
+                                     @NotBlank @Size(min = 8, max = 72) String password,
+                                     @NotBlank @Size(max = 50) String name) {}
+
+    public record EmailLoginRequest(@NotBlank @Email @Size(max = 90) String email,
+                                    @NotBlank @Size(max = 72) String password) {}
+
+    public record EmailPasswordRequest(@NotBlank @Email @Size(max = 90) String email,
+                                       @NotBlank @Pattern(regexp = "\\d{6}") String code,
+                                       @NotBlank @Size(min = 8, max = 72) String password) {}
+
     private static final String STATE_COOKIE = "kakao_state";
     /** 앱(iOS/Android) 로그인 표시. 콜백이 웹 대신 앱 스킴으로 돌려보낸다. */
     private static final String APP_COOKIE = "kakao_app";
@@ -41,9 +60,12 @@ public class AuthController {
     private final String frontendUrl;
     private final boolean secureCookies;
 
-    public AuthController(AuthService authService, KakaoClient kakaoClient,
+    private final EmailAuthService emailAuthService;
+
+    public AuthController(AuthService authService, KakaoClient kakaoClient, EmailAuthService emailAuthService,
                           @Value("${app.frontend-url}") String frontendUrl) {
         this.authService = authService;
+        this.emailAuthService = emailAuthService;
         this.kakaoClient = kakaoClient;
         this.frontendUrl = stripTrailingSlash(frontendUrl);
         this.secureCookies = this.frontendUrl.startsWith("https://");
@@ -132,7 +154,33 @@ public class AuthController {
         return URLEncoder.encode(v, StandardCharsets.UTF_8);
     }
 
-    @Operation(summary = "토큰 갱신", description = "refreshToken 을 소모하고 새 access/refresh 토큰 쌍을 발급해요(회전).")
+    @Operation(summary = "이메일 인증 코드 요청", description = "6자리 코드를 메일로 보내요(10분). purpose 는 signup 또는 reset.")
+    @PostMapping("/email/code")
+    public ResponseEntity<Void> emailCode(@Valid @RequestBody EmailCodeRequest request) {
+        emailAuthService.requestCode(request.email(), request.purpose());
+        return ResponseEntity.noContent().build();
+    }
+
+    @Operation(summary = "이메일 회원가입", description = "메일로 받은 코드를 확인하고 가입한 뒤 토큰을 발급해요.")
+    @PostMapping("/email/signup")
+    public Tokens emailSignup(@Valid @RequestBody EmailSignupRequest request) {
+        return emailAuthService.signup(request.email(), request.code(), request.password(), request.name());
+    }
+
+    @Operation(summary = "이메일 로그인")
+    @PostMapping("/email/login")
+    public Tokens emailLogin(@Valid @RequestBody EmailLoginRequest request) {
+        return emailAuthService.login(request.email(), request.password());
+    }
+
+    @Operation(summary = "비밀번호 재설정", description = "메일로 받은 코드로 새 비밀번호를 정해요. 모든 기기에서 로그아웃돼요.")
+    @PostMapping("/email/password")
+    public ResponseEntity<Void> emailPassword(@Valid @RequestBody EmailPasswordRequest request) {
+        emailAuthService.resetPassword(request.email(), request.code(), request.password());
+        return ResponseEntity.noContent().build();
+    }
+
+    @Operation(summary = "토큰 갱신",description = "refreshToken 을 소모하고 새 access/refresh 토큰 쌍을 발급해요(회전).")
     @PostMapping("/refresh")
     public Tokens refresh(@Valid @RequestBody RefreshRequest request) {
         return authService.refresh(request.refreshToken());
