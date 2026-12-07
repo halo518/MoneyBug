@@ -11,11 +11,13 @@ import com.example.moneybug.entity.ScheduleTemplate;
 import com.example.moneybug.repository.ScheduleRepository;
 import com.example.moneybug.repository.ScheduleTemplateRepository;
 import com.example.moneybug.entity.Notification;
+import com.example.moneybug.entity.PayrollSettlement;
 import com.example.moneybug.entity.Store;
 import com.example.moneybug.entity.StorePart;
 import com.example.moneybug.entity.StoreWorker;
 import com.example.moneybug.entity.User;
 import com.example.moneybug.repository.PayrollRepository;
+import com.example.moneybug.repository.PayrollSettlementRepository;
 import com.example.moneybug.repository.StorePartRepository;
 import com.example.moneybug.repository.StoreRepository;
 import com.example.moneybug.repository.StoreWorkerRepository;
@@ -46,6 +48,7 @@ public class StoreService {
     private final StoreWorkerRepository storeWorkerRepository;
     private final UserRepository userRepository;
     private final PayrollRepository payrollRepository;
+    private final PayrollSettlementRepository payrollSettlementRepository;
     private final ScheduleRepository scheduleRepository;
     private final ScheduleTemplateRepository scheduleTemplateRepository;
     private final StoreAccess access;
@@ -489,7 +492,15 @@ public class StoreService {
         for (Object[] row : payrollRepository.sumGrossByMonthBefore(store.getId(), current)) {
             monthlyTotals.put((String) row[0], row[1] == null ? 0 : ((Number) row[1]).intValue());
         }
+        // 인건비 화면이 보는 달(지난달·이번 달)의 정산 확정만 싣는다.
+        Map<String, StoreDetailDto.Settlement> settlements = new LinkedHashMap<>();
+        for (PayrollSettlement ps : payrollSettlementRepository.findByStoreIdAndMonthGreaterThanEqualOrderByMonthAsc(
+                store.getId(), YearMonth.from(TimeUtil.today()).minusMonths(1).toString())) {
+            settlements.put(ps.getMonth(), StoreDetailDto.Settlement.of(ps,
+                    payrollRepository.findByStoreWorkerStoreIdAndPayrollMonth(store.getId(), ps.getMonth())));
+        }
         long active = storeWorkerRepository.countByStoreIdAndStatus(store.getId(), StoreWorker.Status.ACTIVE);
-        return StoreDetailDto.Response.from(store, parts, monthlyTotals, store.effectiveUnderFive(active));
+        return StoreDetailDto.Response.from(store, parts, monthlyTotals, store.effectiveUnderFive(active),
+                settlements);
     }
 }

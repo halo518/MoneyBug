@@ -50,10 +50,12 @@ class PrivacyStrippingTest {
     @Test
     void storeCodeAndTotalsHiddenFromNonOwner() {
         var r = new StoreDetailDto.Response(1, 1, "n", "a", "ABCD-EFGH", false, 0, 0, 0, 0, null, false, false,
-                null, null, List.of(), Map.of("2026-10", 5));
+                null, null, List.of(), Map.of("2026-10", 5),
+                Map.of("2026-10", new StoreDetailDto.Settlement(null, List.of())));
         var out = r.withoutOwnerData();
         assertEquals("", out.code());
         assertTrue(out.monthlyTotals().isEmpty());
+        assertTrue(out.settlements().isEmpty());
     }
 
     @Test

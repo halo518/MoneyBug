@@ -29,7 +29,9 @@ class PayrollServiceTest {
     private final StoreWorkerRepository workers = mock(StoreWorkerRepository.class);
     private final StoreAccess access = mock(StoreAccess.class);
     private final PayrollCalculator calc = mock(PayrollCalculator.class);
-    private final PayrollService service = new PayrollService(payrolls, workers, access, calc);
+    private final PayrollService service = new PayrollService(payrolls, workers, access, calc,
+            mock(com.example.moneybug.repository.PayrollSettlementRepository.class),
+            mock(com.example.moneybug.repository.StoreRepository.class));
     private final Store store = new Store();
 
     private static StoreWorker sw(int id) {

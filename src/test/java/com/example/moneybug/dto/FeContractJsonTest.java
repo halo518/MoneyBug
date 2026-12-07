@@ -46,7 +46,7 @@ class FeContractJsonTest {
                     "contact", "hasPhoto", "photoVer"),
             "stores", Set.of("id", "name", "address", "code", "ownerPersonId", "isSmall", "noticeRequiredDefault",
                     "substitutePush", "defaultDeduction", "parts", "monthlyTotals", "scheduleConfirmedAt",
-                    "openMin", "closeMin", "weekendOpenMin", "weekendCloseMin", "sizeMode"),
+                    "openMin", "closeMin", "weekendOpenMin", "weekendCloseMin", "sizeMode", "settlements"),
             "staff", Set.of("id", "storeId", "personId", "part", "wage", "deduction", "weeklyHolidayAuto", "premium",
                     "tone", "kind", "joinedAt", "status", "requestedAt", "contract", "fixedParts", "workHours", "availHours", "wages", "leftAt"),
             "shifts", Set.of("id", "storeId", "staffId", "date", "startMin", "endMin", "part", "breakMin",
@@ -98,6 +98,14 @@ class FeContractJsonTest {
         assertEquals(480, store.get("openMin").asInt());
         assertEquals(1320, store.get("closeMin").asInt());
         assertEquals("auto", store.get("sizeMode").asString());
+        JsonNode settled = store.get("settlements").get("2026-04");
+        assertEquals("2026-05-01T09:30:00", settled.get("confirmedAt").asString());
+        JsonNode pay = settled.get("rows").get(0);
+        assertEquals("10", pay.get("staffId").asString());
+        assertTrue(pay.get("staffId").isString());
+        for (String key : List.of("minutes", "base", "weeklyHoliday", "premium", "deduction")) {
+            assertTrue(pay.get(key).isInt(), "settlements rows." + key);
+        }
         JsonNode part = store.get("parts").get(0);
         assertTrue(part.get("id").isString());
         assertEquals("open", part.get("tone").asString());
@@ -300,7 +308,9 @@ class FeContractJsonTest {
         return new AppStateDto.Response(AppStateDto.FE_STATE_VERSION, 1,
                 new AppStateDto.Session(true, "employer", "1", "1", "", "10"),
                 List.of(AppStateDto.Person.from(owner), AppStateDto.Person.from(taewoo)),
-                List.of(StoreDetailDto.Response.from(store, List.of(part), Map.of())),
+                List.of(StoreDetailDto.Response.from(store, List.of(part), Map.of(), store.isUnderFive(),
+                        Map.of("2026-04", new StoreDetailDto.Settlement(LocalDateTime.of(2026, 5, 1, 9, 30),
+                                List.of(new StoreDetailDto.SettledPay(10, 600, 103200, 20640, 0, 4086)))))),
                 List.of(StaffDto.from(sw, ContractDto.Response.from(c), List.of(wageRow(LocalDate.of(2000, 1, 1), 10000),
                         wageRow(LocalDate.of(2026, 5, 1), 10320)))),
                 List.of(ScheduleDto.Response.from(s)),
