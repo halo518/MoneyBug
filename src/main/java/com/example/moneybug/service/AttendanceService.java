@@ -58,14 +58,20 @@ public class AttendanceService {
      * POST .../shifts/{shiftId}/clock-in
      * 본인 근무인지, isWork 인지 확인. 이미 기록이 있으면 새로 만들지 않고 기존 기록을 반환(멱등).
      * 종료 시각이 지났으면 409, 시작 30분 전 이전이면 409. 시각은 서버 시각으로 기록한다.
-     * QR 토큰(qrToken)은 필수. 없거나 만료·위조·다른 매장이면 400 INVALID_QR.
+     * QR 토큰(qrToken)은 필수. 없거나 만료·위조·다른 매장이면 400 INVALID_QR, 이미 출근에 쓰였으면 409 QR_USED.
+     * 토큰은 새 출근 기록을 만들 때만 쓴 것으로 표시한다(검사에 걸린 요청은 토큰을 남긴다).
      */
     public AttendanceViewDto.View clockIn(Integer userId, Integer storeId, Integer shiftId,
                                           AttendanceViewDto.ClockInRequest request) {
         lockUser(userId); // 다른 근무 동시 출근 직렬화: 열린 출근 기록은 1개만
         StoreWorker me = access.requireActiveStaff(userId, storeId);
-        if (request == null || !qrTokens.verify(storeId, request.qrToken(), Instant.now())) {
+        Instant at = Instant.now();
+        String token = request == null ? null : request.qrToken();
+        if (!qrTokens.verify(storeId, token, at)) {
             throw ApiException.badRequest("INVALID_QR", "QR 코드가 만료됐거나 다른 매장 QR이에요");
+        }
+        if (qrTokens.used(token)) {
+            throw qrUsed();
         }
         Schedule shift = scheduleRepository.findByIdAndStore(shiftId, storeId)
                 .orElseThrow(() -> ApiException.notFound("근무를 찾을 수 없어요"));
@@ -91,6 +97,9 @@ public class AttendanceService {
             throw ApiException.conflict("TOO_EARLY", "근무 시작 30분 전부터 출근할 수 있어요");
         }
         requireNoOpen(userId);
+        if (!qrTokens.markUsed(token, at)) { // 같은 토큰으로 동시에 온 다른 요청이 먼저 썼다
+            throw qrUsed();
+        }
 
         Attendance a = new Attendance();
         a.setSchedule(shift);
@@ -100,7 +109,11 @@ public class AttendanceService {
         return AttendanceCalc.view(a, now);
     }
 
-    /** GET .../qr-token — 사장님. 30초마다 바뀌는 출근 QR 토큰. */
+    private static ApiException qrUsed() {
+        return ApiException.conflict("QR_USED", "QR 이 바뀌었어요. POS 화면의 새 QR 을 다시 스캔해 주세요");
+    }
+
+    /** GET .../qr-token — 사장님. 30초마다, 그리고 출근에 쓰이면 바로 바뀌는 출근 QR 토큰. */
     @Transactional(readOnly = true)
     public AttendanceViewDto.QrToken qrToken(Integer userId, Integer storeId) {
         access.requireOwner(userId, storeId);

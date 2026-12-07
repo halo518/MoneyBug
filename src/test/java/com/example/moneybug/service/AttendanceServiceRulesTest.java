@@ -13,10 +13,16 @@ import com.example.moneybug.repository.UserRepository;
 import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -132,11 +138,97 @@ class AttendanceServiceRulesTest {
         Schedule s = runningShift();
         when(access.requireActiveStaff(1, 1)).thenReturn(s.getStoreWorker());
         when(qr.verify(eq(1), eq("t"), any())).thenReturn(true);
+        when(qr.markUsed(eq("t"), any())).thenReturn(true);
         when(schedules.findByIdAndStore(100, 1)).thenReturn(Optional.of(s));
         when(repo.findByScheduleId(100)).thenReturn(Optional.empty());
         when(repo.findOpenByUser(1)).thenReturn(List.of());
         AttendanceViewDto.View v = svc.clockIn(1, 1, 100, new AttendanceViewDto.ClockInRequest("t"));
         assertEquals(0, v.clockIn().getNano() % 1000);
+    }
+
+    /** 실제 QrTokenService 로 출근하는 서비스. */
+    private final QrTokenService realQr = new QrTokenService("test-secret-of-at-least-32-bytes-long!!");
+    private final AttendanceService qrSvc =
+            new AttendanceService(repo, schedules, workers, access, null, mock(NotificationPublisher.class), realQr, users);
+
+    /** userId, staffId, shiftId 를 바꾼 지금 진행 중인 근무. 출근 기록·열린 기록 없음으로 stub. */
+    private Schedule runningShiftOf(int userId, int shiftId) {
+        Schedule s = runningShift();
+        s.setId(shiftId);
+        s.getStoreWorker().setId(userId * 10);
+        s.getStoreWorker().getWorker().setId(userId);
+        when(access.requireActiveStaff(userId, 1)).thenReturn(s.getStoreWorker());
+        when(schedules.findByIdAndStore(shiftId, 1)).thenReturn(Optional.of(s));
+        when(repo.findByScheduleId(shiftId)).thenReturn(Optional.empty());
+        when(repo.findOpenByUser(userId)).thenReturn(List.of());
+        return s;
+    }
+
+    private static AttendanceViewDto.ClockInRequest qrReq(String token) {
+        return new AttendanceViewDto.ClockInRequest(token);
+    }
+
+    @Test
+    void usedQrRejectedForSamePersonAndOthers() {
+        runningShiftOf(1, 100);
+        runningShiftOf(2, 200);
+        String token = realQr.issue(1, Instant.now());
+        qrSvc.clockIn(1, 1, 100, qrReq(token));
+        assertEquals("QR_USED", codeOf(() -> qrSvc.clockIn(1, 1, 100, qrReq(token))));
+        ApiException e = assertThrows(ApiException.class, () -> qrSvc.clockIn(2, 1, 200, qrReq(token)));
+        assertEquals("QR_USED", e.getCode());
+        assertEquals(409, e.getStatus().value());
+        assertTrue(e.getMessage().contains("다시 스캔"), e.getMessage());
+        // POS 가 받는 다음 토큰으로는 출근된다.
+        String next = realQr.issue(1, Instant.now());
+        qrSvc.clockIn(2, 1, 200, qrReq(next));
+    }
+
+    @Test
+    void rejectedClockInKeepsQrUsable() {
+        Schedule s = runningShiftOf(1, 100);
+        s.setWorkDate(s.getWorkDate().plusDays(1)); // 내일 근무 → TOO_EARLY
+        String token = realQr.issue(1, Instant.now());
+        assertEquals("TOO_EARLY", codeOf(() -> qrSvc.clockIn(1, 1, 100, qrReq(token))));
+        assertEquals(token, realQr.issue(1, Instant.now()), "검사에 걸린 요청은 토큰을 쓰지 않는다");
+        runningShiftOf(2, 200);
+        qrSvc.clockIn(2, 1, 200, qrReq(token));
+    }
+
+    @Test
+    void concurrentClockInsWithSameQrOnlyOneSucceeds() throws Exception {
+        int n = 8;
+        for (int u = 1; u <= n; u++) {
+            runningShiftOf(u, u * 100);
+        }
+        String token = realQr.issue(1, Instant.now());
+        CountDownLatch go = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(n);
+        try {
+            List<Future<String>> results = new java.util.ArrayList<>();
+            for (int u = 1; u <= n; u++) {
+                int user = u;
+                Callable<String> call = () -> {
+                    go.await();
+                    try {
+                        qrSvc.clockIn(user, 1, user * 100, qrReq(token));
+                        return "OK";
+                    } catch (ApiException e) {
+                        return e.getCode();
+                    }
+                };
+                results.add(pool.submit(call));
+            }
+            go.countDown();
+            List<String> codes = new java.util.ArrayList<>();
+            for (Future<String> f : results) {
+                codes.add(f.get());
+            }
+            assertEquals(1, codes.stream().filter("OK"::equals).count(), codes.toString());
+            assertEquals(n - 1, codes.stream().filter("QR_USED"::equals).count(), codes.toString());
+        } finally {
+            pool.shutdownNow();
+        }
     }
 
     @Test
