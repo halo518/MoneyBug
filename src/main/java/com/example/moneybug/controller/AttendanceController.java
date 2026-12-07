@@ -46,7 +46,7 @@ public class AttendanceController {
         }
     }
 
-    @Operation(summary = "출근 QR 토큰", description = "30초마다 바뀌는 매장 QR 토큰. 권한: 사장님")
+    @Operation(summary = "출근 QR 토큰", description = "30초마다, 출근에 쓰이면 바로 바뀌는 매장 QR 토큰(한 번만 쓸 수 있음). 권한: 사장님")
     @GetMapping("/stores/{storeId}/qr-token")
     public AttendanceViewDto.QrToken qrToken(@AuthenticationPrincipal Long userId, @PathVariable Integer storeId) {
         return attendanceService.qrToken(userId.intValue(), storeId);
