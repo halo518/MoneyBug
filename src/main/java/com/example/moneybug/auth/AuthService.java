@@ -172,7 +172,8 @@ public class AuthService {
         return nickname.length() > 50 ? nickname.substring(0, 50) : nickname;
     }
 
-    private Tokens issue(Long userId) {
+    /** 트랜잭션 안에서 부른다. 이메일 로그인(EmailAuthService)도 쓴다. */
+    Tokens issue(Long userId) {
         byte[] bytes = new byte[32];
         RANDOM.nextBytes(bytes);
         String refreshToken = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);

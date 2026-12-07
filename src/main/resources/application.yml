@@ -9,6 +9,21 @@ spring:
     include: secret
 
   # ==========================================
+  # SMTP (이메일 가입 인증 코드). MAIL_HOST 를 비우면 인증 메일 요청이 503 MAIL_NOT_CONFIGURED.
+  # ==========================================
+  mail:
+    host: ${MAIL_HOST:}
+    port: ${MAIL_PORT:587}
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+    properties:
+      mail.smtp.auth: true
+      mail.smtp.starttls.enable: true
+      mail.smtp.connectiontimeout: 10000
+      mail.smtp.timeout: 10000
+      mail.smtp.writetimeout: 10000
+
+  # ==========================================
   # MySQL DB (url / username / password 는 application-secret.yml)
   # ==========================================
   datasource:
@@ -94,6 +109,9 @@ auth:
   # 운영 테스트 계정: 이 비밀 토큰(16자 이상)을 카카오 토큰 자리에 보내면 "테스트알바" 로 로그인. 비우면 꺼짐.
   test-login:
     token: ${TEST_LOGIN_TOKEN:}
+  # 이메일 가입 인증 코드·비밀번호 재설정 메일의 보내는 주소. 비우면 SMTP 계정 주소.
+  mail:
+    from: ${MAIL_FROM:${MAIL_USERNAME:}}
 
 # ==========================================
 # Swagger (springdoc)
