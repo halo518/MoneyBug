@@ -42,6 +42,10 @@ public class User {
     @Column(length = 100)
     private String email;
 
+    /** 이메일 가입자의 bcrypt 해시. 카카오 가입자는 null. */
+    @Column(name = "password_hash", length = 100)
+    private String passwordHash;
+
     // [추가] 프로필 사진 URL (카카오 프로필 이미지)
     @Column(name = "profile_image", length = 500)
     private String profileImage;

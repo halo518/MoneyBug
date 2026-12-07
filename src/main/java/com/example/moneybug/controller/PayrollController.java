@@ -4,12 +4,16 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import com.example.moneybug.dto.LaborCostDto;
 import com.example.moneybug.dto.PayslipDto;
+import com.example.moneybug.dto.StoreDetailDto;
 import com.example.moneybug.service.PayrollService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -48,5 +52,21 @@ public class PayrollController {
     public LaborCostDto.TrendResponse trend(@AuthenticationPrincipal Long userId, @PathVariable Integer storeId,
                                             @RequestParam(defaultValue = "6") int months) {
         return payrollService.trend(userId.intValue(), storeId, months);
+    }
+
+    @Operation(summary = "인건비 정산 확정", description = "{month} 는 yyyy-MM, 끝난 달만(아니면 400 MONTH_NOT_OVER). "
+            + "그 시점 직원별 금액을 고정한다. 이미 확정이면 409 ALREADY_SETTLED. 권한: 사장님")
+    @PostMapping("/payroll-settlements/{month}")
+    public StoreDetailDto.Settlement settle(@AuthenticationPrincipal Long userId, @PathVariable Integer storeId,
+                                            @PathVariable @DateTimeFormat(pattern = "yyyy-MM") YearMonth month) {
+        return payrollService.settle(userId.intValue(), storeId, month);
+    }
+
+    @Operation(summary = "인건비 정산 확정 취소", description = "고정 값을 지우고 실시간 계산으로 돌아간다. 확정이 없으면 404. 권한: 사장님")
+    @DeleteMapping("/payroll-settlements/{month}")
+    public ResponseEntity<Void> unsettle(@AuthenticationPrincipal Long userId, @PathVariable Integer storeId,
+                                         @PathVariable @DateTimeFormat(pattern = "yyyy-MM") YearMonth month) {
+        payrollService.unsettle(userId.intValue(), storeId, month);
+        return ResponseEntity.noContent().build();
     }
 }

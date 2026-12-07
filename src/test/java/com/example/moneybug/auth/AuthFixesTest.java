@@ -122,7 +122,7 @@ class AuthFixesTest {
 
     @Test
     void blankStateCookieAndParamIsInvalidState() {
-        AuthController controller = new AuthController(service, kakaoClient, "https://f.x");
+        AuthController controller = new AuthController(service, kakaoClient, mock(EmailAuthService.class), "https://f.x");
         ResponseEntity<Void> res = controller.kakaoCallback("x", "", null, "", null, new MockHttpServletResponse());
         assertEquals("https://f.x/#/auth?error=invalid_state", res.getHeaders().getFirst("Location"));
         verifyNoInteractions(kakaoClient);
