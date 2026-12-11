@@ -42,8 +42,6 @@ public class AiLaborService {
     static final int LIMIT_PER_HOUR = 20;
     static final int MAX_QUESTION = 1000;
     static final int MAX_CITATIONS = 8, MAX_CITATION_LEN = 60;
-    /** 맥락(직원 50명)까지 들어가도록 근무표 브리핑(8192)보다 넉넉하게. */
-    static final int NUM_CTX = 16384;
     static final Pattern ALIAS = Pattern.compile("직원(\\d+)");
     private static final Pattern GRAPHEME = Pattern.compile("\\X");
     private static final JsonMapper MAPPER = JsonMapper.builder().build();
@@ -113,7 +111,7 @@ public class AiLaborService {
         try {
             content = llm.chat(List.of(
                     Map.of("role", "system", "content", system),
-                    Map.of("role", "user", "content", LaborContext.mask(question, mask))), answerSchema(), NUM_CTX, true);
+                    Map.of("role", "user", "content", LaborContext.mask(question, mask))), answerSchema(), true);
         } catch (ApiException e) {
             throw e;
         } catch (Exception e) {
@@ -204,7 +202,7 @@ public class AiLaborService {
             try {
                 JsonNode res = MAPPER.readTree(llm.chat(List.of(
                         Map.of("role", "system", "content", AUDIT_SYSTEM),
-                        Map.of("role", "user", "content", auditPrompt(findings))), auditSchema(), NUM_CTX, true));
+                        Map.of("role", "user", "content", auditPrompt(findings))), auditSchema(), true));
                 String s = res.path("summary").asString("").trim();
                 if (!s.isEmpty()) {
                     Map<String, String> actions = new HashMap<>();
