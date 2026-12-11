@@ -22,8 +22,15 @@ import java.util.Map;
 @Component
 public class LlmClient {
 
-    /** 근무표 브리핑(짧은 문장)은 60초, 노무 답변(긴 문장·로컬 모델)은 180초까지 기다린다. */
-    static final Duration SHORT_TIMEOUT = Duration.ofSeconds(60), LONG_TIMEOUT = Duration.ofSeconds(180);
+    /** 근무표 브리핑(짧은 문장)은 90초, 노무 답변(긴 문장·로컬 모델)은 180초까지 기다린다. */
+    static final Duration SHORT_TIMEOUT = Duration.ofSeconds(90), LONG_TIMEOUT = Duration.ofSeconds(180);
+
+    /**
+     * 모든 요청이 같은 값을 보낸다. num_ctx 나 keep_alive 가 요청마다 다르면 서버가 모델을 다시 올려 첫 응답이 느려진다.
+     * keep_alive 는 보내지 않는다(서버 OLLAMA_KEEP_ALIVE=-1 을 따른다).
+     */
+    static final int NUM_CTX = 8192;
+    static final boolean THINK = false, STREAM = false;
 
     private final RestClient shortClient;
     private final RestClient longClient;
@@ -70,15 +77,14 @@ public class LlmClient {
      * messages 를 보내고 message.content 원문을 돌려준다(JSON 해석은 호출자). format = 응답 JSON 스키마.
      * 연결·HTTP 오류는 502 AI_FAILED.
      */
-    public String chat(List<Map<String, String>> messages, Map<String, Object> format, int numCtx, boolean longWait) {
+    public String chat(List<Map<String, String>> messages, Map<String, Object> format, boolean longWait) {
         Map<String, Object> body = Map.of(
                 "model", model,
                 "messages", messages,
                 "format", format,
-                "think", false,
-                "stream", false,
-                "options", Map.of("num_ctx", numCtx),
-                "keep_alive", "30m");
+                "think", THINK,
+                "stream", STREAM,
+                "options", Map.of("num_ctx", NUM_CTX));
         JsonNode res;
         try {
             RestClient.RequestBodySpec req = (longWait ? longClient : shortClient).post().uri(baseUrl + "/api/chat")
