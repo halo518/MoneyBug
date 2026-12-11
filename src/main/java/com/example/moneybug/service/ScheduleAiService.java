@@ -68,7 +68,7 @@ public class ScheduleAiService {
     }
 
     private JsonNode call(String prompt) {
-        String content = llm.chat(List.of(Map.of("role", "user", "content", prompt)), responseSchema(), 8192, false);
+        String content = llm.chat(List.of(Map.of("role", "user", "content", prompt)), responseSchema(), false);
         try {
             return MAPPER.readTree(content);
         } catch (Exception e) {

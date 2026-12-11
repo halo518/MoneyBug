@@ -27,7 +27,9 @@ class LlmClientTest {
                 .andExpect(jsonPath("$.messages[0].role").value("user"))
                 .andExpect(jsonPath("$.format.required[0]").value("comment"))
                 .andExpect(jsonPath("$.options.num_ctx").value(8192))
-                .andExpect(jsonPath("$.keep_alive").value("30m"))
+                .andExpect(jsonPath("$.think").value(false))
+                .andExpect(jsonPath("$.stream").value(false))
+                .andExpect(jsonPath("$.keep_alive").doesNotExist())
                 .andRespond(withSuccess("{\"message\":{\"content\":\"{\\\"comment\\\":\\\"좋아요\\\"}\"}}",
                         MediaType.APPLICATION_JSON));
         LlmClient llm = new LlmClient(builder.build(), "http://llm.test/", "m", " 'Bearer abc' ");
